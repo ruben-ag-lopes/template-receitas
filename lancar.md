@@ -3,7 +3,7 @@
 ## 1. Instalar as dependências (só da primeira vez)
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 ```
 
 No Windows, instala também:

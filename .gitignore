@@ -22,3 +22,6 @@ recipes/raw/*
 
 # pasta propria de idiomas do Tesseract (ver TUTORIAL.md secao 1)
 tessdata/
+
+# Vercel
+.vercel/

@@ -150,7 +150,8 @@ def _save_image(slug: str, data: bytes) -> str:
     suffix = ".png" if data[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
     path = IMAGES_DIR / f"{slug}{suffix}"
     path.write_bytes(data)
-    return path.relative_to(ROOT).as_posix()
+    # absoluto se estiver fora do projeto (/tmp na Vercel); ROOT / absoluto = absoluto
+    return (path.relative_to(ROOT) if path.is_relative_to(ROOT) else path).as_posix()
 
 
 def _generate(

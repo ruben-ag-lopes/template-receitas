@@ -10,7 +10,7 @@ como correr a interface web e o CLI, a base de dados, os testes, e o plano de de
 ## Arranque rápido
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 python -m src.web
 ```
 

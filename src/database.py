@@ -10,6 +10,7 @@ As duas categorias ficam em colunas proprias (tag_type e tag_trait) para se
 poder pesquisar "todos os snacks" ou "tudo o que e assado" sem partir strings.
 """
 
+import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from pathlib import Path
 from .models import Recipe
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "recipes" / "receitas.db"
+DB_PATH = (Path("/tmp/recipes") if os.environ.get("VERCEL") else ROOT / "recipes") / "receitas.db"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (

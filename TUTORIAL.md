@@ -25,7 +25,7 @@ dependências novas.
 Se preparares uma máquina nova, instala com:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 ```
 
 No Windows, instala também:

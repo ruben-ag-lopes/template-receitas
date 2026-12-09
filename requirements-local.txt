@@ -1,0 +1,9 @@
+-r requirements.txt
+weasyprint>=61
+pytest>=8
+
+# opcional: leitura do texto que aparece no video (fotografia do prato incluida)
+# precisa tambem do ffmpeg e do motor Tesseract instalados no sistema
+pytesseract>=0.3
+pillow>=10
+numpy>=1.26

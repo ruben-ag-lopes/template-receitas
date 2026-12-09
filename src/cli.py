@@ -2,6 +2,7 @@ import argparse
 import re
 import sys
 import unicodedata
+import os
 from pathlib import Path
 
 from . import database
@@ -9,9 +10,11 @@ from .recipe_parser import RecipeParseError, txt_to_recipe
 from .renderer import recipe_to_html, recipe_to_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = ROOT / "recipes" / "raw"
-OUTPUT_DIR = ROOT / "recipes" / "output"
-IMAGES_DIR = ROOT / "recipes" / "images"
+# na Vercel so /tmp e gravavel (e volatil: nada persiste entre pedidos)
+DATA_DIR = Path("/tmp/recipes") if os.environ.get("VERCEL") else ROOT / "recipes"
+RAW_DIR = DATA_DIR / "raw"
+OUTPUT_DIR = DATA_DIR / "output"
+IMAGES_DIR = DATA_DIR / "images"
 
 
 def slugify(title: str) -> str:
