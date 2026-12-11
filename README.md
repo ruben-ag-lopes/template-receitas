@@ -10,8 +10,12 @@ como correr a interface web e o CLI, a base de dados, os testes, e o plano de de
 ## Arranque rápido
 
 ```bash
-python -m pip install -r requirements-local.txt
-python -m src.web
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements-local.txt
+.venv/Scripts/python.exe -m src.web
 ```
+
+Com uma chave da Claude API (`ANTHROPIC_API_KEY`) a receita sai bem melhor: a fala do vídeo,
+a legenda e o texto do ecrã são juntos numa receita limpa. Ver [lancar.md](lancar.md).
 
 Abre `http://127.0.0.1:5000`, cola um link e carrega em **Extrair e gerar PDF**.

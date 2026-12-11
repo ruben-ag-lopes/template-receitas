@@ -202,6 +202,46 @@ def test_video_so_com_legendas_de_uma_palavra_em_maiusculas():
     assert all(not s.isupper() for s in draft.steps)
 
 
+def speech(text: str) -> TextSource:
+    return TextSource(
+        origin="fala do video (transcricao)", text=text, by_author=True, kind="speech"
+    )
+
+
+def test_fala_do_video_ganha_as_palavras_soltas_do_ecra():
+    """Caso real (postre fit sabor Snickers): as legendas no ecra sao a fala
+    palavra a palavra e o OCR so apanha "DÉJALOS", "PONGAN"... A fala transcrita
+    tem as frases inteiras e os passos tem de vir dai."""
+    sources = [
+        caption(
+            "POSTRE FIT SABOR SNICKERS\nINGREDIENTES\n▪Masa filo\n▪Crema de cacahuete\n"
+            "▪Chocolate\n▪Cacahuetes\nELABORACIÓN\nPaso a paso en el vídeo"
+        ),
+        video_text("REGIMEN\nPOSTRE\nEZCLALOS\nDÉJALOS\nPONGAN\nSÁCATELOS\n"),
+        speech(
+            "Hola chicos, hoy os traigo un postre fit.\n"
+            "Cortamos la masa filo en triángulos.\n"
+            "Ponemos una cucharada de crema de cacahuete en cada uno.\n"
+            "Los metemos al horno a 180 grados durante 10 minutos.\n"
+            "Si te gusta la receta, déjame un like."
+        ),
+    ]
+    draft = extract_recipe(sources)
+    assert draft.origins["PASSOS"] == "fala do video (transcricao)"
+    assert draft.steps[0] == "Cortamos la masa filo en triángulos."
+    assert len(draft.steps) == 3  # sem a saudacao nem o pedido de like
+    assert draft.temperature == "180 C"
+    assert draft.ingredients[0] == "Masa filo"
+
+
+def test_seccao_que_so_remete_para_o_video_nao_vira_passo():
+    draft = extract_recipe(
+        [caption("Postre fit\nINGREDIENTES\n▪Masa filo\n▪Chocolate\nELABORACIÓN\nPaso a paso en el vídeo 🎥")]
+    )
+    assert draft.steps == ()
+    assert "PASSOS" in draft.missing
+
+
 def test_video_reconhece_imperativos_de_poner_sem_acento():
     """"ponlo"/"pongan" nao levam acento (a silaba tonica nao muda) e por isso
     nao batem no padrao ortografico de _has_command_word -- tem de estar na

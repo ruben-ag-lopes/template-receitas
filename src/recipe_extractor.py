@@ -214,6 +214,16 @@ def _is_cta(text: str) -> bool:
     return any(re.search(rf"\b{re.escape(c)}\b", k) for c in _CTA)
 
 
+# "Paso a paso en el video": a seccao existe mas so remete para o video
+_SEE_VIDEO_RE = re.compile(
+    r"^(?:(?:paso a paso|passo a passo|step by step)\s*)?(?:en el|en|no|na|in the|on the)\s+(?:video|reel)\b"
+)
+
+
+def _points_to_video(text: str) -> bool:
+    return bool(_SEE_VIDEO_RE.match(_key(text)))
+
+
 def _is_hashtags_only(text: str) -> bool:
     without = _HASHTAG_RE.sub("", _EMOJI_RE.sub("", text)).strip()
     return bool(_HASHTAG_RE.search(text)) and not without
@@ -264,7 +274,10 @@ class SourceParse:
         if not self.steps:
             return 0.0
         verbs = sum(1 for s in self.steps if _has_verb(s))
-        score = len(self.steps) + verbs
+        # frases completas valem mais do que palavras soltas ("Dejalos") lidas
+        # de legendas ao ritmo da fala
+        sentences = sum(1 for s in self.steps if len(s.split()) >= 3)
+        score = len(self.steps) + verbs + sentences
         if self.step_headed:
             score *= 2
         return score + self.priority
@@ -275,6 +288,8 @@ def parse_source(source: TextSource) -> SourceParse:
     result = SourceParse(origin=source.origin, priority=source.priority)
     if source.kind == "ocr":
         return _parse_ocr(source, result)
+    if source.kind == "speech":
+        return _parse_speech(source, result)
     lines = source.text.splitlines()
 
     ingredients: list[str] = []
@@ -295,7 +310,7 @@ def parse_source(source: TextSource) -> SourceParse:
             mode = "step"
             result.step_headed = True
             cleaned = _clean(step_rest)
-            if cleaned:
+            if cleaned and not _points_to_video(cleaned):
                 steps.append(cleaned)
             continue
 
@@ -324,6 +339,8 @@ def parse_source(source: TextSource) -> SourceParse:
             bulleted = _is_bullet(raw)
             # se os passos vinham com marcadores, prosa a seguir ja e outra coisa
             # ("Serve 4 pessoas", despedidas, hashtags soltas)
+            if _points_to_video(cleaned):
+                continue
             if _is_cta(raw) or (steps_bulleted and not bulleted):
                 mode = None
             else:
@@ -384,6 +401,33 @@ def _parse_ocr(source: TextSource, result: SourceParse) -> SourceParse:
     result.step_headed = False
     result.time = _guess_time(source.text, steps)
     result.cook_time = _guess_cook_time(source.text)
+    result.temperature = _guess_temperature(source.text)
+    result.servings = _guess_servings(source.text)
+    return result
+
+
+# quem fala a receita conta o que faz: "cortamos", "ponemos", "misturamos"
+_FIRST_PLURAL_RE = re.compile(r"\b[a-zà-ÿ]{3,}(?:amos|emos|imos)\b", re.IGNORECASE)
+
+
+def _parse_speech(source: TextSource, result: SourceParse) -> SourceParse:
+    """Fala transcrita: prosa sem marcadores. Cada frase com uma acao de
+    cozinha e um passo; conversa, patrocinios e despedidas ficam de fora.
+    Os ingredientes nao se tiram daqui -- na fala vem misturados com os passos
+    e a legenda costuma trazer a lista."""
+    steps: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", source.text):
+        line = _clean(sentence)
+        if len(line.split()) < 4 or _is_cta(line):
+            continue
+        if _has_verb(line) or _has_command_word(line) or _FIRST_PLURAL_RE.search(line):
+            steps.append(line[0].upper() + line[1:])
+
+    result.steps = tuple(steps)
+    result.cook_time = _guess_cook_time(source.text)
+    # na fala, o unico tempo dito e quase sempre o de forno, nao o de preparacao
+    time = _guess_time(source.text, steps)
+    result.time = "" if time == result.cook_time else time
     result.temperature = _guess_temperature(source.text)
     result.servings = _guess_servings(source.text)
     return result
@@ -593,6 +637,7 @@ class RecipeDraft:
     ingredients: tuple[str, ...] = field(default_factory=tuple)
     steps: tuple[str, ...] = field(default_factory=tuple)
     image: str = ""
+    notes: str = ""  # Notes (dicas do autor; so a estruturacao com o Claude preenche)
     origins: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -638,6 +683,8 @@ class RecipeDraft:
             lines.append(f"TAGS: {', '.join(self.tags)}")
         if self.image:
             lines.append(f"IMAGEM: {self.image}")
+        if self.notes:
+            lines.append(f"NOTAS: {' '.join(self.notes.split())}")
         lines.append("INGREDIENTES:")
         lines.extend(f"- {item}" for item in self.ingredients)
         lines.append("PASSOS:")

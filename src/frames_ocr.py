@@ -19,6 +19,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from .speech import SpeechError, SpeechUnavailable, transcribe_url
+
 MAX_FRAMES = 36
 MIN_FRAMES = 10
 FRAME_INTERVAL = 1.0  # segundos entre fotogramas -- ver _frame_budget()
@@ -52,6 +54,8 @@ class VideoReading:
 
     text: str = ""
     image: bytes = b""
+    speech: str = ""  # fala transcrita (ver speech.py)
+    speech_problem: str = ""  # porque nao ha fala, se falhou
 
 
 def locate_tesseract() -> str:
@@ -115,9 +119,16 @@ def read_video(url: str, max_frames: int = MAX_FRAMES) -> VideoReading:
         if not frames:
             raise OcrError("Nao foi possivel extrair fotogramas do video.")
         per_frame = _ocr_frames(frames)
+        speech, speech_problem = "", ""
+        try:
+            speech = transcribe_url(url, tmpdir)
+        except (SpeechUnavailable, SpeechError) as exc:
+            speech_problem = str(exc)
         return VideoReading(
             text=_dedupe_lines([f.lines for f in per_frame]),
             image=_pick_dish_photo(frames, per_frame),
+            speech=speech,
+            speech_problem=speech_problem,
         )
 
 

@@ -7,3 +7,11 @@ pytest>=8
 pytesseract>=0.3
 pillow>=10
 numpy>=1.26
+
+# opcional: transcricao da fala do video (local, gratis; o modelo ~460 MB
+# descarrega-se na primeira utilizacao)
+faster-whisper>=1.0
+
+# opcional: estruturacao da receita com o Claude (precisa de credenciais:
+# `ant auth login` ou ANTHROPIC_API_KEY). Sem elas usa as regras.
+anthropic>=1.0

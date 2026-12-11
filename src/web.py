@@ -21,11 +21,13 @@ from .cli import IMAGES_DIR, OUTPUT_DIR, RAW_DIR, slugify
 from .frames_ocr import (
     OcrError,
     OcrUnavailable,
+    VideoReading,
     check_requirements,
     image_has_text,
     read_video,
 )
 from .link_ingest import LinkIngestError, LinkMedia, TextSource, fetch_media
+from .llm_extractor import LlmError, LlmUnavailable, structure_recipe
 from .recipe_extractor import RecipeDraft, extract_recipe
 from .recipe_parser import RecipeParseError, txt_to_recipe
 from .renderer import recipe_to_html, recipe_to_pdf
@@ -37,7 +39,7 @@ TEMPLATES_DIR = ROOT / "templates"
 app = Flask(__name__, template_folder=str(TEMPLATES_DIR))
 
 _MEDIA_CACHE: dict[str, LinkMedia] = {}
-_VIDEO_CACHE: dict[str, tuple[str, bytes]] = {}
+_VIDEO_CACHE: dict[str, VideoReading] = {}
 
 
 @dataclass
@@ -61,11 +63,24 @@ def _load_media(url: str) -> LinkMedia:
     return _MEDIA_CACHE[url]
 
 
-def _read_video_cached(url: str) -> tuple[str, bytes]:
+def _read_video_cached(url: str) -> VideoReading:
     if url not in _VIDEO_CACHE:
-        reading = read_video(url)
-        _VIDEO_CACHE[url] = (reading.text, reading.image)
+        _VIDEO_CACHE[url] = read_video(url)
     return _VIDEO_CACHE[url]
+
+
+def _video_sources(reading: VideoReading) -> list[TextSource]:
+    """O que o video diz: a fala transcrita e o texto lido do ecra."""
+    sources = []
+    if reading.speech.strip():
+        sources.append(
+            TextSource(origin="fala do video (transcricao)", text=reading.speech, by_author=True, kind="speech")
+        )
+    if reading.text.strip():
+        sources.append(
+            TextSource(origin="texto no video (OCR)", text=reading.text, by_author=True, kind="ocr")
+        )
+    return sources
 
 
 def _fetch_thumbnail(url: str) -> bytes:
@@ -88,19 +103,12 @@ def analyse(url: str) -> Analysis:
 
     # o video da as duas coisas que o texto nao da: passos e foto do prato
     try:
-        ocr_text, frame = _read_video_cached(url)
-        if ocr_text.strip():
-            sources.insert(
-                0,
-                TextSource(
-                    origin="texto no video (OCR)",
-                    text=ocr_text,
-                    by_author=True,
-                    kind="ocr",
-                ),
-            )
-        if frame:
-            image, image_origin = frame, "fotograma do video"
+        reading = _read_video_cached(url)
+        sources[0:0] = _video_sources(reading)
+        if reading.speech_problem:
+            warnings.append(f"Sem a fala do video: {reading.speech_problem}")
+        if reading.image:
+            image, image_origin = reading.image, "fotograma do video"
     except (OcrUnavailable, OcrError) as exc:
         warnings.append(f"Nao foi possivel ler o video: {exc}")
 
@@ -114,8 +122,17 @@ def analyse(url: str) -> Analysis:
         elif candidate:
             warnings.append("A capa do post tem texto por cima e nao foi usada como foto.")
 
+    try:
+        draft = structure_recipe(sources)
+    except LlmUnavailable as exc:
+        draft = extract_recipe(sources)
+        warnings.append(f"Receita montada por regras, sem o Claude ({exc}).")
+    except LlmError as exc:
+        draft = extract_recipe(sources)
+        warnings.append(f"O Claude falhou ({exc}); receita montada por regras.")
+
     return Analysis(
-        draft=extract_recipe(sources),
+        draft=draft,
         sources=sources,
         image=image,
         image_origin=image_origin,
@@ -455,11 +472,7 @@ def _cached_source_text(url: str) -> str:
         return ""
     sources = _MEDIA_CACHE[url].text_sources()
     if url in _VIDEO_CACHE:
-        ocr_text, _ = _VIDEO_CACHE[url]
-        if ocr_text.strip():
-            sources.insert(
-                0, TextSource(origin="texto no video (OCR)", text=ocr_text, by_author=True, kind="ocr")
-            )
+        sources[0:0] = _video_sources(_VIDEO_CACHE[url])
     return _join_sources(sources)
 
 
