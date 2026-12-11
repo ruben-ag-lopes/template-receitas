@@ -11,9 +11,11 @@ Sem elas, ou se a chamada falhar, a app continua com as regras.
 """
 
 import json
+from dataclasses import replace
 
 from .categories import classify
 from .link_ingest import TextSource
+from .models import Recipe
 from .recipe_extractor import RecipeDraft
 
 MODEL = "claude-opus-5-5"
@@ -115,7 +117,11 @@ def structure_recipe(sources: list[TextSource], client=None) -> RecipeDraft:
     """A receita montada pelo Claude. Levanta LlmUnavailable ou LlmError."""
     if not any(s.text.strip() for s in sources):
         return RecipeDraft()
+    return _to_draft(_ask(_SYSTEM, _prompt(sources), _SCHEMA, client), sources)
 
+
+def _ask(system: str, prompt: str, schema: dict, client=None) -> dict:
+    """Um pedido ao Claude com resposta em JSON validado pelo schema."""
     import anthropic
 
     client = client or _client()
@@ -123,9 +129,9 @@ def structure_recipe(sources: list[TextSource], client=None) -> RecipeDraft:
         response = client.beta.messages.create(
             model=MODEL,
             max_tokens=16000,
-            system=_SYSTEM,
-            messages=[{"role": "user", "content": _prompt(sources)}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": _SCHEMA}},
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
             # se um classificador de seguranca recusar, o servidor repete noutro modelo
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -138,15 +144,81 @@ def structure_recipe(sources: list[TextSource], client=None) -> RecipeDraft:
         raise LlmError(f"A Claude API respondeu {exc.status_code}: {exc.message}") from exc
 
     if response.stop_reason == "refusal":
-        raise LlmError("O Claude recusou estruturar este texto.")
+        raise LlmError("O Claude recusou o pedido.")
     if response.stop_reason == "max_tokens":
         raise LlmError("A resposta do Claude ficou cortada.")
     text = next((b.text for b in response.content if b.type == "text"), "")
     try:
-        data = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         raise LlmError("O Claude devolveu uma resposta que nao e JSON.") from exc
-    return _to_draft(data, sources)
+
+
+_TRANSLATE_SYSTEM = """\
+You translate a recipe card into European Portuguese (Portugal, pt-PT) for a \
+printed cookbook. The recipe may be in any language, including Brazilian \
+Portuguese, which you must convert to pt-PT.
+
+Rules:
+- Natural, idiomatic Portuguese from Portugal, as in a Portuguese cookbook: \
+"frigorífico", "natas", "chávena", "açúcar em pó", "fiambre", "liquidificadora", \
+"fritadeira de ar quente", "pequeno-almoço". Never Brazilian forms.
+- Steps in the imperative of the formal third person ("Misture", "Leve ao forno").
+- Translate meaning, not word by word, and use one consistent name for each \
+ingredient across ingredients, steps and notes.
+- Never change, add or convert quantities, units, times or temperatures. A vague \
+amount stays vague ("una oncita de chocolate" -> "um quadradinho de chocolate", \
+not grams). Keep brand names as they are.
+- Keep the number and order of ingredients and steps exactly as given.
+- Empty fields stay empty."""
+
+_TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "servings": {"type": "string"},
+        "ingredients": {"type": "array", "items": {"type": "string"}},
+        "steps": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["title", "servings", "ingredients", "steps", "notes"],
+    "additionalProperties": False,
+}
+
+
+def translate_recipe(recipe: Recipe, client=None) -> Recipe:
+    """A mesma receita em portugues de Portugal (so os textos mudam)."""
+    original = {
+        "title": recipe.title,
+        "servings": recipe.servings,
+        "ingredients": list(recipe.ingredients),
+        "steps": list(recipe.steps),
+        "notes": recipe.notes,
+    }
+    data = _ask(_TRANSLATE_SYSTEM, json.dumps(original, ensure_ascii=False), _TRANSLATE_SCHEMA, client)
+
+    def text(key: str) -> str:
+        value = data.get(key)
+        return " ".join(value.split()) if isinstance(value, str) else ""
+
+    def items(key: str) -> tuple[str, ...]:
+        values = data.get(key)
+        if not isinstance(values, list):
+            return ()
+        return tuple(" ".join(v.split()) for v in values if isinstance(v, str) and v.strip())
+
+    ingredients, steps = items("ingredients"), items("steps")
+    # uma traducao que perde ou junta linhas nao serve: mais vale o original
+    if not text("title") or len(ingredients) != len(recipe.ingredients) or len(steps) != len(recipe.steps):
+        raise LlmError("A traducao nao manteve a estrutura da receita.")
+    return replace(
+        recipe,
+        title=text("title"),
+        servings=text("servings") or recipe.servings,
+        ingredients=ingredients,
+        steps=steps,
+        notes=text("notes"),
+    )
 
 
 def _to_draft(data: dict, sources: list[TextSource]) -> RecipeDraft:

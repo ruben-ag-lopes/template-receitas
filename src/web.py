@@ -27,7 +27,7 @@ from .frames_ocr import (
     read_video,
 )
 from .link_ingest import LinkIngestError, LinkMedia, TextSource, fetch_media
-from .llm_extractor import LlmError, LlmUnavailable, structure_recipe
+from .llm_extractor import LlmError, LlmUnavailable, structure_recipe, translate_recipe
 from .recipe_extractor import RecipeDraft, extract_recipe
 from .recipe_parser import RecipeParseError, txt_to_recipe
 from .renderer import recipe_to_html, recipe_to_pdf
@@ -171,6 +171,17 @@ def _save_image(slug: str, data: bytes) -> str:
     return (path.relative_to(ROOT) if path.is_relative_to(ROOT) else path).as_posix()
 
 
+def _for_print(recipe):
+    """A receita para imprimir: o PDF sai em portugues de Portugal, o .txt
+    fica no original. Traduz o Claude (o MyMemory inventava quantidades e
+    misturava termos do Brasil). Se falhar, imprime-se o original -- nunca se
+    perde o PDF por causa da traducao."""
+    try:
+        return translate_recipe(recipe), "em portugues"
+    except (LlmUnavailable, LlmError) as exc:
+        return recipe, f"na lingua original: a traducao falhou ({exc})"
+
+
 def _generate(
     txt: str, contact: str = "", source_url: str = "", source_text: str = ""
 ) -> tuple[dict, str, str]:
@@ -185,15 +196,16 @@ def _generate(
     saved = {"slug": slug, "raw": str(raw_path), "pdf": "", "html": "", "image": recipe.image}
     notice = f"Guardado em recipes/raw/{slug}.txt"
     error = ""
+    printed, language_note = _for_print(recipe)
     try:
         pdf_path = OUTPUT_DIR / f"{slug}.pdf"
-        recipe_to_pdf(recipe, pdf_path, contact=contact)
+        recipe_to_pdf(printed, pdf_path, contact=contact)
         saved["pdf"] = str(pdf_path)
-        notice += f" e PDF gerado em recipes/output/{slug}.pdf"
+        notice += f" e PDF gerado em recipes/output/{slug}.pdf ({language_note})"
     except Exception as exc:  # WeasyPrint precisa do GTK3; sem ele fica o HTML
         html_path = OUTPUT_DIR / f"{slug}.html"
         html_path.parent.mkdir(parents=True, exist_ok=True)
-        html_path.write_text(recipe_to_html(recipe, contact=contact), encoding="utf-8")
+        html_path.write_text(recipe_to_html(printed, contact=contact), encoding="utf-8")
         saved["html"] = str(html_path)
         error = (
             f"O PDF nao foi gerado ({type(exc).__name__}: {exc}). "
