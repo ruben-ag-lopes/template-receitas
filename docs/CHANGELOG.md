@@ -8,6 +8,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/pt-PT/1.1.0/), versões [S
   (extrair, lista de links e guardar).
 - Recusa de pedidos POST vindos de outros sites.
 
+### Corrigido
+- Sem o pacote `anthropic` (Vercel), gravar uma receita dava erro 500.
+
+### Alterado
+- `.vercelignore`: o deploy deixa de enviar a base de dados, as receitas e os ficheiros soltos.
+
 ## [1.2.0] - 2026-12-14
 ### Adicionado
 - Escolha do template do PDF nos formulários (extrair, lista de links, guardar); o Caderno A5 é o principal.

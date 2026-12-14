@@ -1,0 +1,13 @@
+# tudo fora, menos o que o site precisa
+/*
+!/app.py
+!/requirements.txt
+!/vercel.json
+!/src
+!/templates
+!/recipes
+recipes/*
+!recipes/raw
+recipes/raw/*
+!recipes/raw/sopa-de-tomate.txt
+__pycache__

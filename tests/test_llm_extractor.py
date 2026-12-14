@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 pytest.importorskip("anthropic")
 
 from src.link_ingest import TextSource
-from src.llm_extractor import ORIGIN, LlmError, structure_recipe
+from src.llm_extractor import ORIGIN, LlmError, LlmUnavailable, structure_recipe
 from src.recipe_parser import txt_to_recipe
 
 
@@ -92,3 +92,10 @@ def test_sem_texto_nao_chama_a_api():
     client = FakeClient(RESPOSTA)
     assert not structure_recipe([TextSource(origin="legenda", text="  ")], client=client).title
     assert client.kwargs is None
+
+
+def test_sem_o_pacote_anthropic_fica_indisponivel_em_vez_de_rebentar(monkeypatch):
+    """Na Vercel o pacote nao esta instalado: tem de cair no plano B, nao dar 500."""
+    monkeypatch.setitem(sys.modules, "anthropic", None)
+    with pytest.raises(LlmUnavailable):
+        structure_recipe(SOURCES)

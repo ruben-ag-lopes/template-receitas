@@ -122,9 +122,8 @@ def structure_recipe(sources: list[TextSource], client=None) -> RecipeDraft:
 
 def _ask(system: str, prompt: str, schema: dict, client=None) -> dict:
     """Um pedido ao Claude com resposta em JSON validado pelo schema."""
+    client = client or _client()  # primeiro: converte a falta do pacote em LlmUnavailable
     import anthropic
-
-    client = client or _client()
     try:
         response = client.beta.messages.create(
             model=MODEL,
