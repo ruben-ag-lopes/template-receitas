@@ -17,6 +17,14 @@ INGREDIENT_ROWS = 24  # por coluna
 DIRECTION_ROWS = 15  # abaixo da fotografia
 FIRST_FOLIO = 1
 
+# templates de PDF disponiveis: id -> (nome mostrado, ficheiro em templates/).
+# Para acrescentar um: criar o ficheiro (recebe o mesmo contexto que recipe.html,
+# ver recipe_to_html) e uma linha aqui. O primeiro e o principal.
+TEMPLATES = {
+    "caderno": ("Caderno A5", "recipe.html"),
+}
+DEFAULT_TEMPLATE = "caderno"
+
 _env = Environment(
     loader=FileSystemLoader(str(TEMPLATES_DIR)),
     autoescape=select_autoescape(["html"]),
@@ -68,8 +76,14 @@ def notes_text(recipe: Recipe) -> str:
     return " · ".join(parts)
 
 
-def recipe_to_html(recipe: Recipe, contact: str = "") -> str:
-    template = _env.get_template("recipe.html")
+def template_id(requested: str | None) -> str:
+    """O id vem de formularios: so vale se estiver registado, senao o principal
+    (nunca se usa o valor recebido como nome de ficheiro)."""
+    return requested if requested in TEMPLATES else DEFAULT_TEMPLATE
+
+
+def recipe_to_html(recipe: Recipe, contact: str = "", template: str = DEFAULT_TEMPLATE) -> str:
+    template = _env.get_template(TEMPLATES[template_id(template)][1])
     left, right = split_ingredients(recipe.ingredients)
     return template.render(
         recipe=recipe,
@@ -92,5 +106,7 @@ def html_to_pdf(html: str, output_path: Path) -> None:
     HTML(string=html).write_pdf(str(output_path))
 
 
-def recipe_to_pdf(recipe: Recipe, output_path: Path, contact: str = "") -> None:
-    html_to_pdf(recipe_to_html(recipe, contact=contact), output_path)
+def recipe_to_pdf(
+    recipe: Recipe, output_path: Path, contact: str = "", template: str = DEFAULT_TEMPLATE
+) -> None:
+    html_to_pdf(recipe_to_html(recipe, contact=contact, template=template), output_path)

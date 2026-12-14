@@ -1,0 +1,14 @@
+{# Botao "Apoia a causa" (Ko-fi): so aparece quando web.KOFI_URL estiver preenchido #}
+{% if kofi_url %}
+<style>
+    .kofi {
+        position: absolute; top: 0; right: 0;
+        display: inline-block; padding: 8px 14px;
+        background: #ff5e5b; color: #fff; border-radius: 3px;
+        font-size: 13px; font-weight: 700; letter-spacing: 1px; text-decoration: none;
+    }
+    .kofi:hover, .kofi:focus { background: #e54b48; }
+    @media (max-width: 700px) { .kofi { position: static; margin-top: 12px; } }
+</style>
+<a class="kofi" href="{{ kofi_url }}" target="_blank" rel="noopener">&#9749; Apoia a causa</a>
+{% endif %}

@@ -30,13 +30,19 @@ from .link_ingest import LinkIngestError, LinkMedia, TextSource, fetch_media
 from .llm_extractor import LlmError, LlmUnavailable, structure_recipe, translate_recipe
 from .recipe_extractor import RecipeDraft, extract_recipe
 from .recipe_parser import RecipeParseError, txt_to_recipe
-from .renderer import recipe_to_html, recipe_to_pdf
+from .renderer import DEFAULT_TEMPLATE, TEMPLATES, recipe_to_html, recipe_to_pdf, template_id
 from .translator import LANGUAGES, TranslationError, translate_txt
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR = ROOT / "templates"
 
 app = Flask(__name__, template_folder=str(TEMPLATES_DIR))
+
+# link da pagina Ko-fi para o botao "Apoia a causa"; vazio = botao escondido
+KOFI_URL = ""
+
+# receita usada para pre-visualizar os templates em /templates
+SAMPLE_RECIPE = ROOT / "recipes" / "raw" / "sopa-de-tomate.txt"
 
 _MEDIA_CACHE: dict[str, LinkMedia] = {}
 _VIDEO_CACHE: dict[str, VideoReading] = {}
@@ -183,7 +189,11 @@ def _for_print(recipe):
 
 
 def _generate(
-    txt: str, contact: str = "", source_url: str = "", source_text: str = ""
+    txt: str,
+    contact: str = "",
+    source_url: str = "",
+    source_text: str = "",
+    template: str = DEFAULT_TEMPLATE,
 ) -> tuple[dict, str, str]:
     """Grava o .txt, gera o PDF e arquiva tudo na base de dados."""
     recipe = txt_to_recipe(txt)  # levanta RecipeParseError
@@ -199,13 +209,13 @@ def _generate(
     printed, language_note = _for_print(recipe)
     try:
         pdf_path = OUTPUT_DIR / f"{slug}.pdf"
-        recipe_to_pdf(printed, pdf_path, contact=contact)
+        recipe_to_pdf(printed, pdf_path, contact=contact, template=template)
         saved["pdf"] = str(pdf_path)
         notice += f" e PDF gerado em recipes/output/{slug}.pdf ({language_note})"
     except Exception as exc:  # WeasyPrint precisa do GTK3; sem ele fica o HTML
         html_path = OUTPUT_DIR / f"{slug}.html"
         html_path.parent.mkdir(parents=True, exist_ok=True)
-        html_path.write_text(recipe_to_html(printed, contact=contact), encoding="utf-8")
+        html_path.write_text(recipe_to_html(printed, contact=contact, template=template), encoding="utf-8")
         saved["html"] = str(html_path)
         error = (
             f"O PDF nao foi gerado ({type(exc).__name__}: {exc}). "
@@ -243,9 +253,17 @@ def _page(**context):
         "arquivo": [],
         "lote": None,
         "languages": LANGUAGES,
+        "templates": TEMPLATES,
+        "template": _chosen_template(),
+        "kofi_url": KOFI_URL,
     }
     base.update(context)
     return render_template("web.html", **base)
+
+
+def _chosen_template() -> str:
+    """Template pedido no formulario (ou no link vindo de /templates)."""
+    return template_id(request.form.get("template") or request.args.get("template"))
 
 
 def _join_sources(sources) -> str:
@@ -272,7 +290,7 @@ def home():
 # -- lista de links ---------------------------------------------------------
 
 
-def process_link(url: str, contact: str) -> batch.LinkResult:
+def process_link(url: str, contact: str, template: str = DEFAULT_TEMPLATE) -> batch.LinkResult:
     """Trata de um link da fila: le, monta a receita e grava se estiver completa."""
     try:
         result = analyse(url)
@@ -305,6 +323,7 @@ def process_link(url: str, contact: str) -> batch.LinkResult:
             contact=contact,
             source_url=url,
             source_text=_join_sources(result.sources),
+            template=template,
         )
     except RecipeParseError as exc:
         return batch.LinkResult(
@@ -338,7 +357,8 @@ def lote():
         )
 
     contact = (request.form.get("contact") or "").strip()
-    if not batch.start(links, process_link, contact=contact):
+    template = _chosen_template()
+    if not batch.start(links, lambda url, c: process_link(url, c, template), contact=contact):
         return _page(
             error="Ja ha uma lista a ser processada. Espera que termine.",
             arquivo=database.list_all(),
@@ -427,6 +447,7 @@ def extrair():
             contact=contact,
             source_url=url,
             source_text=_join_sources(result.sources),
+            template=_chosen_template(),
         )
     except RecipeParseError as exc:
         return _page(error=f"O parser recusou o texto: {exc}", **common)
@@ -495,7 +516,11 @@ def guardar():
     contact = (request.form.get("contact") or "").strip()
     try:
         saved, notice, error = _generate(
-            txt, contact=contact, source_url=url, source_text=_cached_source_text(url)
+            txt,
+            contact=contact,
+            source_url=url,
+            source_text=_cached_source_text(url),
+            template=_chosen_template(),
         )
     except RecipeParseError as exc:
         return _page(url=url, txt=txt, error=f"O parser recusou o texto: {exc}")
@@ -508,6 +533,22 @@ def imagem(nome: str):
     from flask import send_from_directory
 
     return send_from_directory(IMAGES_DIR, nome)
+
+
+@app.get("/templates")
+def templates_page():
+    """Galeria: cada template com uma receita de exemplo, para escolher."""
+    return render_template(
+        "templates.html", templates=TEMPLATES, default=DEFAULT_TEMPLATE, kofi_url=KOFI_URL
+    )
+
+
+@app.get("/templates/<nome>/preview")
+def template_preview(nome: str):
+    if nome not in TEMPLATES:
+        return "Template desconhecido.", 404
+    recipe = txt_to_recipe(SAMPLE_RECIPE.read_text(encoding="utf-8"))
+    return recipe_to_html(recipe, template=nome)
 
 
 @app.post("/limpar")

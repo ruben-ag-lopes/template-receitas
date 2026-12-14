@@ -20,7 +20,7 @@
 
     .wrap { max-width: 1040px; margin: 0 auto; }
 
-    header { text-align: center; margin-bottom: 28px; }
+    header { position: relative; text-align: center; margin-bottom: 28px; }
 
     h1 {
         font-family: Georgia, "Times New Roman", serif;
@@ -209,11 +209,23 @@
 </style>
 </head>
 <body>
+<style>label a { color: inherit; }</style>
+{% macro template_select(suffix) %}
+<div style="flex: 0 1 220px;">
+    <label for="template_{{ suffix }}">Template do PDF &middot; <a href="/templates">ver</a></label>
+    <select id="template_{{ suffix }}" name="template">
+        {% for id, (nome, _ficheiro) in templates.items() %}
+        <option value="{{ id }}" {% if id == template %}selected{% endif %}>{{ nome }}</option>
+        {% endfor %}
+    </select>
+</div>
+{% endmacro %}
 <div class="wrap">
 
     <header>
         <h1>Receitas a partir de um link</h1>
         <p>Cola o link do reel &middot; sai o .txt e o PDF</p>
+        {% include "_apoio.html" %}
     </header>
 
     <form method="post" action="/extrair" class="panel">
@@ -227,10 +239,11 @@
                 <label for="contact">Rodape do PDF (opcional)</label>
                 <input type="text" id="contact" name="contact" placeholder="teu@email.com">
             </div>
+            {{ template_select("extrair") }}
             <button type="submit">Extrair e gerar PDF</button>
         </div>
         <p class="hint">Le a legenda, o primeiro comentario e o video &mdash;
-           texto no ecra e fotografia do prato final. Nao le audio. Demora uns segundos.</p>
+           a fala, o texto no ecra e a fotografia do prato final. Demora um a tres minutos.</p>
     </form>
 
     <details class="panel" {% if lote and lote.total %}open{% endif %}>
@@ -248,6 +261,7 @@
                     <label for="contact_lote">Rodape do PDF (opcional)</label>
                     <input type="text" id="contact_lote" name="contact" placeholder="teu@email.com">
                 </div>
+                {{ template_select("lote") }}
                 <button type="submit">Processar lista</button>
             </div>
             <p class="hint">Cada link demora um a dois minutos (o video e a parte lenta) e a
@@ -285,6 +299,7 @@
                         <label for="contact2">Rodape do PDF (opcional)</label>
                         <input type="text" id="contact2" name="contact" placeholder="teu@email.com">
                     </div>
+                    {{ template_select("guardar") }}
                     <div style="flex: 0 1 180px;">
                         <label for="target_lang">Traduzir para</label>
                         <select id="target_lang" name="target_lang">
