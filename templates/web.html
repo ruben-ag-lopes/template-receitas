@@ -220,11 +220,32 @@
     </select>
 </div>
 {% endmacro %}
+{% macro delivery_fields(suffix) %}
+<div style="flex: 0 1 230px;">
+    <label for="deliver_{{ suffix }}">Receber por</label>
+    <select id="deliver_{{ suffix }}" name="deliver">
+        <option value="local">Download neste dispositivo</option>
+        <option value="email" {% if delivery.method == "email" %}selected{% endif %}
+                {% if not email_ok %}disabled{% endif %}>Email{% if not email_ok %} (por configurar){% endif %}</option>
+    </select>
+</div>
+<div style="flex: 0 1 110px;">
+    <label for="format_{{ suffix }}">Formato</label>
+    <select id="format_{{ suffix }}" name="format">
+        <option value="pdf">PDF</option>
+        <option value="txt" {% if delivery.fmt == "txt" %}selected{% endif %}>TXT</option>
+    </select>
+</div>
+<div style="flex: 0 1 240px;">
+    <label for="email_{{ suffix }}">Email (se for por email)</label>
+    <input type="text" inputmode="email" id="email_{{ suffix }}" name="email" value="{{ delivery.email }}">
+</div>
+{% endmacro %}
 <div class="wrap">
 
     <header>
         <h1>Receitas a partir de um link</h1>
-        <p>Cola o link do reel &middot; sai o .txt e o PDF</p>
+        <p>Cola o link do reel &middot; recebe a receita em PDF ou TXT</p>
         {% include "_apoio.html" %}
     </header>
 
@@ -240,7 +261,10 @@
                 <input type="text" id="contact" name="contact" placeholder="teu@email.com">
             </div>
             {{ template_select("extrair") }}
-            <button type="submit">Extrair e gerar PDF</button>
+        </div>
+        <div class="row" style="margin-top:12px;">
+            {{ delivery_fields("extrair") }}
+            <button type="submit">Extrair receita</button>
         </div>
         <p class="hint">Le a legenda, o primeiro comentario e o video &mdash;
            a fala, o texto no ecra e a fotografia do prato final. Demora um a tres minutos.</p>
@@ -262,6 +286,9 @@
                     <input type="text" id="contact_lote" name="contact" placeholder="teu@email.com">
                 </div>
                 {{ template_select("lote") }}
+            </div>
+            <div class="row" style="margin-top:12px;">
+                {{ delivery_fields("lote") }}
                 <button type="submit">Processar lista</button>
             </div>
             <p class="hint">Cada link demora um a dois minutos (o video e a parte lenta) e a
@@ -273,6 +300,12 @@
     {% for warning in warnings %}<div class="banner warn">{{ warning }}</div>{% endfor %}
     {% if notice %}<div class="banner ok">{{ notice }}</div>{% endif %}
     {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+
+    {% if download %}
+    <div class="panel">
+        <a data-auto href="{{ url_for('ficheiro', nome=download) }}" download>Descarregar {{ download }}</a>
+    </div>
+    {% endif %}
 
     {% if saved %}
     <div class="panel">
@@ -294,6 +327,9 @@
             <div class="main panel">
                 <label for="txt">Receita em .txt &mdash; editavel</label>
                 <textarea id="txt" name="txt" spellcheck="false">{{ txt }}</textarea>
+                <div class="row" style="margin-top: 14px;">
+                    {{ delivery_fields("guardar") }}
+                </div>
                 <div class="row" style="margin-top: 14px;">
                     <div>
                         <label for="contact2">Rodape do PDF (opcional)</label>
@@ -376,6 +412,10 @@
                     {% if item.message %}<div class="mini">{{ item.message }}</div>{% endif %}</td>
                 <td><span class="state {{ item.state | replace(' ', '') }}">{{ item.state }}</span></td>
                 <td>
+                    {% if item.download %}
+                    <a data-auto="{{ lote.started_at }} {{ item.download }}"
+                       href="{{ url_for('ficheiro', nome=item.download) }}" download>Descarregar</a>
+                    {% endif %}
                     {% if item.state == 'incompleta' %}
                     <form method="post" action="/lote/editar" class="inline-form">
                         <input type="hidden" name="url" value="{{ item.url }}">
@@ -427,5 +467,17 @@
     {% endif %}
 
 </div>
+<script>
+    // descarrega sozinho; na lista de links cada ficheiro so uma vez, apesar das recargas
+    document.querySelectorAll("a[data-auto]").forEach((link) => {
+        const key = link.dataset.auto;
+        if (key && sessionStorage.getItem(key)) return;
+        if (key) sessionStorage.setItem(key, "1");
+        link.click();
+    });
+    {% if lote and lote.running %}
+    setTimeout(() => location.assign("/lote"), 15000);
+    {% endif %}
+</script>
 </body>
 </html>

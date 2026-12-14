@@ -27,6 +27,7 @@ class LinkResult:
     txt: str = ""
     missing: tuple[str, ...] = field(default_factory=tuple)
     message: str = ""
+    download: str = ""  # ficheiro a descarregar no browser, se foi essa a escolha
 
     @property
     def done(self) -> bool:

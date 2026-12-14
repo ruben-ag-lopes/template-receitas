@@ -42,3 +42,8 @@ O autor (uso local diário) e visitantes do site publico (reelsparareceita.verce
 ## Riscos e questões abertas
 - Link Ko-fi por definir (o autor ainda não tem conta).
 - Templates novos têm de aceitar o mesmo contexto do Caderno (ver ARCHITECTURE.md).
+
+## Entrega da receita (1.3.0)
+- [x] AC-07 Antes de extrair escolhe-se download ou email, e PDF ou TXT.
+- [x] AC-08 O download arranca sozinho quando a receita fica pronta (na lista, um por receita).
+- [x] AC-09 Email inválido ou por configurar é recusado antes de começar; se o envio falhar, descarrega-se.

@@ -16,6 +16,7 @@ Vercel (`reelsparareceita.vercel.app`) é só demonstração: as redes sociais b
 | recipe_extractor.py | Plano B por regras quando não há Claude |
 | recipe_parser.py | Schema do .txt (TITULO, INGREDIENTES, PASSOS…) → `Recipe` |
 | renderer.py | `Recipe` → HTML do template → PDF; registo `TEMPLATES` |
+| delivery.py | Envio por email (SMTP, `SMTP_USER`/`SMTP_PASSWORD`); o download sai por `/ficheiro/<nome>` |
 | database.py / batch.py | Arquivo SQLite; fila de links em segundo plano |
 
 ## Fluxo de dados

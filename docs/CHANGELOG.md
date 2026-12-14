@@ -2,6 +2,12 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-PT/1.1.0/), versões [SemVer](https://semver.org/lang/pt-PT/).
 
+## [1.3.0] - 2026-12-14
+### Adicionado
+- Escolha, antes de extrair, entre download automático no dispositivo ou envio por email, em PDF ou TXT
+  (extrair, lista de links e guardar).
+- Recusa de pedidos POST vindos de outros sites.
+
 ## [1.2.0] - 2026-12-14
 ### Adicionado
 - Escolha do template do PDF nos formulários (extrair, lista de links, guardar); o Caderno A5 é o principal.

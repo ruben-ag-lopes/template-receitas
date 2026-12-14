@@ -37,6 +37,20 @@ variável de ambiente do utilizador (PowerShell, uma vez; reabre o terminal a se
 Alternativa sem chave para copiar: instalar a CLI `ant` da Anthropic e correr `ant auth login`
 (inicia sessão no browser; a app apanha essa sessão sozinha).
 
+### Envio por email (opcional)
+
+Para a opção "Email" ficar disponível, a app envia a partir da tua conta Gmail. Cria uma
+**palavra-passe de aplicação** em https://myaccount.google.com/apppasswords (exige a verificação
+em dois passos) e guarda as duas variáveis (PowerShell, uma vez; reabre o terminal a seguir):
+
+```powershell
+[Environment]::SetEnvironmentVariable("SMTP_USER", "o-teu-email@gmail.com", "User")
+[Environment]::SetEnvironmentVariable("SMTP_PASSWORD", "palavra-passe-de-aplicacao", "User")
+```
+
+Outro fornecedor: define também `SMTP_HOST` e `SMTP_PORT` (ligação SSL). Não configures estas
+variáveis num site público: qualquer visitante poderia enviar emails a partir da tua conta.
+
 ## 2. Lançar o servidor
 
 A partir da raiz do projeto:

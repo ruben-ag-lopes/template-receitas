@@ -12,12 +12,14 @@ import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Timer
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, redirect, render_template, request, send_from_directory, url_for
 
 from . import batch, database
 from .cli import IMAGES_DIR, OUTPUT_DIR, RAW_DIR, slugify
+from .delivery import DeliveryError, email_configured, is_address, send_file
 from .frames_ocr import (
     OcrError,
     OcrUnavailable,
@@ -234,6 +236,64 @@ def _generate(
     return saved, notice, error
 
 
+# -- entrega ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """Como o utilizador quer receber a receita (escolhido antes de extrair)."""
+
+    method: str = "local"  # local | email
+    fmt: str = "pdf"  # pdf | txt
+    email: str = ""
+
+    @property
+    def problem(self) -> str:
+        """Verifica-se antes de extrair, para nao perder minutos e depois falhar."""
+        if self.method != "email":
+            return ""
+        if not email_configured():
+            return "O envio por email nao esta configurado (ver lancar.md)."
+        if not is_address(self.email):
+            return "Escreve um endereco de email valido para receberes a receita."
+        return ""
+
+
+def _chosen_delivery() -> Delivery:
+    return Delivery(
+        method="email" if request.form.get("deliver") == "email" else "local",
+        fmt="txt" if request.form.get("format") == "txt" else "pdf",
+        email=(request.form.get("email") or "").strip(),
+    )
+
+
+def _deliver(saved: dict, choice: Delivery) -> tuple[str, str, str]:
+    """(ficheiro a descarregar, aviso, erro). Se o email falhar, descarrega-se."""
+    # sem GTK o "pdf" e o HTML de impressao
+    path = Path(saved["raw"] if choice.fmt == "txt" else saved["pdf"] or saved["html"])
+    if choice.method != "email":
+        return path.name, "", ""
+    try:
+        send_file(choice.email, f"Receita: {saved['slug']}", path)
+    except DeliveryError as exc:
+        return path.name, "", f"{exc} O ficheiro e descarregado neste dispositivo."
+    return "", f"Enviada para {choice.email}.", ""
+
+
+@app.before_request
+def _same_origin_only():
+    """Outro site aberto no browser nao pode mandar a app enviar emails."""
+    origin = request.headers.get("Origin")
+    if request.method == "POST" and origin and urlparse(origin).netloc != request.host:
+        return "Pedido de outra origem recusado.", 403
+
+
+@app.get("/ficheiro/<nome>")
+def ficheiro(nome: str):
+    folder = RAW_DIR if nome.endswith(".txt") else OUTPUT_DIR
+    return send_from_directory(folder, nome, as_attachment=True)
+
+
 # -- paginas ----------------------------------------------------------------
 
 
@@ -256,6 +316,9 @@ def _page(**context):
         "templates": TEMPLATES,
         "template": _chosen_template(),
         "kofi_url": KOFI_URL,
+        "delivery": _chosen_delivery(),
+        "email_ok": email_configured(),
+        "download": "",
     }
     base.update(context)
     return render_template("web.html", **base)
@@ -264,6 +327,17 @@ def _page(**context):
 def _chosen_template() -> str:
     """Template pedido no formulario (ou no link vindo de /templates)."""
     return template_id(request.form.get("template") or request.args.get("template"))
+
+
+def _delivered_page(saved: dict, choice: Delivery, notice: str, error: str, **context):
+    download, sent, send_error = _deliver(saved, choice)
+    return _page(
+        notice=" ".join(filter(None, (notice, sent))),
+        error=" ".join(filter(None, (error, send_error))),
+        saved=saved,
+        download=download,
+        **context,
+    )
 
 
 def _join_sources(sources) -> str:
@@ -290,7 +364,9 @@ def home():
 # -- lista de links ---------------------------------------------------------
 
 
-def process_link(url: str, contact: str, template: str = DEFAULT_TEMPLATE) -> batch.LinkResult:
+def process_link(
+    url: str, contact: str, template: str = DEFAULT_TEMPLATE, choice: Delivery = Delivery()
+) -> batch.LinkResult:
     """Trata de um link da fila: le, monta a receita e grava se estiver completa."""
     try:
         result = analyse(url)
@@ -330,13 +406,15 @@ def process_link(url: str, contact: str, template: str = DEFAULT_TEMPLATE) -> ba
             url=url, state="erro", title=draft.title, txt=txt, message=str(exc)
         )
 
+    download, sent, send_error = _deliver(saved, choice)
     return batch.LinkResult(
         url=url,
         state="pronta",
         title=draft.title,
         slug=saved["slug"],
         txt=txt,
-        message=error or notice,
+        message=" ".join(filter(None, (error or notice, sent, send_error))),
+        download=download,
     )
 
 
@@ -358,7 +436,10 @@ def lote():
 
     contact = (request.form.get("contact") or "").strip()
     template = _chosen_template()
-    if not batch.start(links, lambda url, c: process_link(url, c, template), contact=contact):
+    choice = _chosen_delivery()
+    if choice.problem:
+        return _page(error=choice.problem, arquivo=database.list_all(), lote=batch.snapshot())
+    if not batch.start(links, lambda url, c: process_link(url, c, template, choice), contact=contact):
         return _page(
             error="Ja ha uma lista a ser processada. Espera que termine.",
             arquivo=database.list_all(),
@@ -404,6 +485,9 @@ def lote_editar():
 def extrair():
     url = (request.form.get("url") or "").strip()
     contact = (request.form.get("contact") or "").strip()
+    choice = _chosen_delivery()
+    if choice.problem:
+        return _page(url=url, error=choice.problem)
     try:
         result = analyse(url)
     except LinkIngestError as exc:
@@ -451,7 +535,7 @@ def extrair():
         )
     except RecipeParseError as exc:
         return _page(error=f"O parser recusou o texto: {exc}", **common)
-    return _page(notice=notice, error=error, saved=saved, **common)
+    return _delivered_page(saved, choice, notice, error, **common)
 
 
 @app.post("/validar")
@@ -514,6 +598,9 @@ def guardar():
     url = (request.form.get("url") or "").strip()
     txt = request.form.get("txt") or ""
     contact = (request.form.get("contact") or "").strip()
+    choice = _chosen_delivery()
+    if choice.problem:
+        return _page(url=url, txt=txt, error=choice.problem)
     try:
         saved, notice, error = _generate(
             txt,
@@ -524,14 +611,14 @@ def guardar():
         )
     except RecipeParseError as exc:
         return _page(url=url, txt=txt, error=f"O parser recusou o texto: {exc}")
-    return _page(url=url, txt=txt, notice=notice, error=error, saved=saved, arquivo=database.list_all())
+    return _delivered_page(
+        saved, choice, notice, error, url=url, txt=txt, arquivo=database.list_all()
+    )
 
 
 @app.get("/imagem/<nome>")
 def imagem(nome: str):
     """Serve a foto guardada, so para a pre-visualizacao na pagina."""
-    from flask import send_from_directory
-
     return send_from_directory(IMAGES_DIR, nome)
 
 
